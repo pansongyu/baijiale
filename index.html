@@ -31,7 +31,7 @@ dialog{width:min(450px,94%);color:inherit;max-height:85vh}dialog::backdrop{backg
 #batch{grid-column:1/-1;background:#ecf6f1;color:#135e4d;border-color:#c7e3d7;height:42px}
 #batch:disabled{opacity:.55}
 @media(min-width:901px){main:has(#config:not([hidden])){grid-template-rows:auto auto 1fr}main:has(#config:not([hidden])) .account{grid-area:1/2/4/3;align-self:start}main:has(#config:not([hidden])) section:last-child{grid-column:1;align-self:start}}
-</style>
+#nextBatch{width:100%;margin-top:10px}#nextBatch:disabled{opacity:.5;cursor:default}</style>
 <header><nav>
 <svg style="width:36px;height:40px" viewBox="0 0 40 42"><rect x="3" y="6" width="24" height="31" rx="5" fill="#c8a364" transform="rotate(-14 15 21)"/><rect x="11" y="4" width="25" height="33" rx="5" fill="#10634f" stroke="white" stroke-width="2" transform="rotate(10 23 20)"/><text x="15" y="27" fill="white" font-size="21">♠</text></svg>
 <strong>百家乐模拟器</strong><span class="local">本地模拟</span>
@@ -344,7 +344,9 @@ $('batch').onclick=()=>{
  '<small>本轮盈亏（元）</small><div class="money '+(s.cash<before?'B':'T')+'">'+signed(s.cash-before)+'</div>'+
  '<p>共 '+rounds.length+' 局　庄 '+c.B+' · 闲 '+c.P+' · 和 '+c.T+'</p>'+
  '<p>下注 '+bets.length+' 次　赢 '+wins+' · 输 '+losses+' · 和 '+(bets.length-wins-losses)+'</p>'+
- '<p>本轮开始 ¥ '+fmt(before)+'<br>当前余额 ¥ '+fmt(s.cash)+'</p><button class="primary" id="done" style="width:100%">查看对局记录</button>')
+ '<p>本轮开始 ¥ '+fmt(before)+'<br>当前余额 ¥ '+fmt(s.cash)+'</p><button class="primary" id="done" style="width:100%">查看对局记录</button><button id="nextBatch" class="primary">继续一键发完 8 副牌</button>')
+ $('nextBatch').disabled=$('batch').disabled
+ $('nextBatch').onclick=()=>{$('modal').close();$('batch').click()}
  $('done').onclick=()=>{$('modal').close();$('historyBtn').click()}
 }
 $('shuffle').onclick=()=>{newShoe();render();$('result').textContent='已洗牌'}
