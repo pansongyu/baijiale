@@ -50,7 +50,10 @@ dialog{width:min(450px,94%);color:inherit;max-height:85vh}dialog::backdrop{backg
 <div class="auto" id="stops" hidden>
 <label>止盈金额（元）<input id="takeProfit" type="number" min="0" max="10000000000" step=".01" inputmode="decimal" placeholder="不限"></label>
 <label>止损金额（元）<input id="stopLoss" type="number" min="0" max="10000000000" step=".01" inputmode="decimal" placeholder="不限"></label>
-<p>按账户累计盈亏判断，每局结算后达标即停。留空或填 0 不限。</p>
+<label>连赢停止（次）<input id="winLimit" type="number" min="0" max="9007199254740991" step="1" inputmode="numeric" placeholder="不限"></label>
+<label>连输停止（次）<input id="lossLimit" type="number" min="0" max="9007199254740991" step="1" inputmode="numeric" placeholder="不限"></label>
+<p>任一条件达标即停，留空或填 0 不限。连赢连输只计策略下注，跳过和局。</p>
+<div class="row" style="grid-column:1/-1"><small id="streak"></small><button class="link push" id="clearStreak">重置连赢连输</button></div>
 </div>
 <div id="status" class="status" aria-live="polite"></div>
 </section>
@@ -123,16 +126,27 @@ function settle(w,bet,amt){
  if(w==='T'||bet==='N')return 0
  return w!==bet?-amt:w==='B'?Math.round(amt*95/100):amt
 }
+s.streak ??= 0
+const streakFields=['winLimit','lossLimit']
+function streakText(){
+ return s.streak>0?'连赢 '+s.streak+' 次':s.streak<0?'连输 '+(-s.streak)+' 次':'连赢 0 次 · 连输 0 次'
+}
+function reachedStreak(){
+ return s.auto && ((s.winLimit&&s.streak>=s.winLimit)||(s.lossLimit&&-s.streak>=s.lossLimit))
+}
 const stopFields=['takeProfit','stopLoss']
 function stopReason(){
  if(!s.auto)return ''
+ if(reachedStreak())return streakText()+'，已暂停'
  const net=s.cash-s.initial
  if(s.takeProfit && net>=s.takeProfit)return '已止盈'
  if(s.stopLoss && net<=-s.stopLoss)return '已止损'
  return ''
 }
 function error(bet){
+ if(s.auto&&streakFields.some(id=>!$(id).validity.valid))return '连赢和连输次数请填写非负整数'
  const reason=stopReason()
+ if(reachedStreak())return reason+'。可重置连赢连输或调整次数。'
  if(reason)return reason+'，累计盈亏 ¥ '+signed(s.cash-s.initial)+'。调整限额或重设本金后可继续发牌。'
  if(s.auto&&stopFields.some(id=>!$(id).validity.valid))return '止盈和止损请填 0 至 100 亿之间的金额，最多两位小数'
 
@@ -145,6 +159,10 @@ function deal(){
  if(error(bet)){stop();return}
  if(s.deck.length<6)fresh()
  const r=draw(s.deck),amt=bet==='N'?0:amount(),delta=settle(r.w,bet,amt)
+ if(s.auto&&delta){
+  const sign=Math.sign(delta)
+  s.streak=Math.sign(s.streak)===sign?s.streak+sign:sign
+ }
  s.cash+=delta
  adjust(delta)
  s.log.push({...r,bet,amt,delta,cash:s.cash})
@@ -184,6 +202,7 @@ function preview(){
  $('planHint').textContent=planHints[s.plan]
  $('stakeLabel').textContent=s.auto&&s.plan?'初始下注金额':'每次下注金额'
  $('stops').hidden=!s.auto
+ $('streak').textContent=streakText()
  const msg=error(bet)
  $('deal').disabled=$('play').disabled=!!msg
  $('status').classList.toggle('hit',!!stopReason())
@@ -227,12 +246,14 @@ $('mode').onchange=e=>{s.mode=e.target.selectedIndex;sync()}
 $('limit').oninput=e=>{stop();let v=e.target.valueAsNumber;s.limits[s.mode]=Number.isSafeInteger(v)&&v>0?v:0;preview()}
 for(const id of ['P','B','N'])$(id).onclick=()=>{stop();if(s.auto)s.bets[s.mode]=id;else s.manual=id;preview()}
 function cents(el){return el.validity.valid&&el.valueAsNumber<=1e10?Math.round(el.valueAsNumber*100):0}
-for(const id of stopFields){
+$('clearStreak').onclick=()=>{stop();s.streak=0;preview()}
+for(const id of [...stopFields,...streakFields]){
+ const isCount=streakFields.includes(id)
  const input=$(id)
- input.value=s[id]?s[id]/100:''
+ input.value=s[id]?s[id]/(isCount?1:100):''
  input.oninput=()=>{
   stop()
-  if(input.validity.valid)s[id]=input.value===''?0:cents(input)
+  if(input.validity.valid)s[id]=input.value===''?0:isCount?input.valueAsNumber:cents(input)
   preview()
  }
 }
@@ -241,13 +262,13 @@ $('plan').onchange=e=>{stop();s.plan=e.target.selectedIndex;s.units=1;preview()}
 $('stake').oninput=e=>{stop();s.units=1;s.stake=cents(e.target);preview()}
 for(let i=1;i<=12;i++)$('decks').add(new Option(i,i,false,i===s.n))
 $('decks').onchange=e=>{stop();s.n=+e.target.value;fresh();render()}
-$('shuffle').onclick=()=>{stop();s.units=1;s.resetAt=s.log.length;fresh();render();$('result').textContent='已洗牌'}
+$('shuffle').onclick=()=>{stop();s.streak=0;s.units=1;s.resetAt=s.log.length;fresh();render();$('result').textContent='已洗牌'}
 function modal(title,html){stop();$('title').textContent=title;$('body').innerHTML=html;$('modal').showModal()}
 $('edit').onclick=()=>{
  modal('设置本金','<p>确认后将以新本金重新开始，清空所有局数、走势和盈亏，保留下注设置。</p><form><label>初始金额（元）<input type="number" id="init" required min="0.01" max="10000000000" step=".01" inputmode="decimal" value="'+s.initial/100+'"></label><button class="primary" style="width:100%">确认并重新开始</button></form>')
- $('init').form.onsubmit=e=>{e.preventDefault();s.initial=s.cash=cents($('init'));s.log=[];s.units=1;s.resetAt=0;fresh();render();$('modal').close()}
+ $('init').form.onsubmit=e=>{e.preventDefault();s.initial=s.cash=cents($('init'));s.log=[];s.streak=0;s.units=1;s.resetAt=0;fresh();render();$('modal').close()}
 }
 $('historyBtn').onclick=()=>modal('对局记录',s.log.length?'<table><tr><th>局</th><th>结果</th><th>下注</th><th>盈亏</th><th>余额</th></tr>'+s.log.map((r,i)=>'<tr><td>'+(i+1)+'</td><td class="'+r.w+'">'+names[r.w]+' '+points(r.p)+':'+points(r.b)+'</td><td>'+(r.amt?names[r.bet]+fmt(r.amt):'—')+'</td><td>'+signed(r.delta)+'</td><td>'+fmt(r.cash)+'</td></tr>').reverse().join('')+'</table>':'<p>暂无记录，发牌后可查看每局结算。</p>')
-$('rules').onclick=()=>modal('规则说明','<p>A 算 1 点，10 和花牌算 0 点，合计取个位。任一方前两张为 8 或 9 点时直接比较，否则按百家乐补牌规则发牌。</p><p>押闲赢净赚 1 倍，押庄赢净赚 0.95 倍，按分四舍五入。和局退回本金。手动选择持续有效，点“不下注”可取消。</p><p>策略每局发牌前重新判断，满足条件时按所选方向下注。交替可从庄或闲开始。和局不计入连开、交替与局差。</p><p>均注金额固定。倍投输后翻倍、赢后复位。递增递减按初始金额输加一份、赢减一份，最低一份。和局与未下注时保持原金额。切换金额模式、修改金额、手动洗牌或重设本金时回到初始金额。</p><p>止盈和止损仅限制策略发牌。累计盈亏为余额减去初始本金，包含手动下注，洗牌不清零。每局按完整注额结算，实际盈亏可能超过限额。达到任一限额后暂停，调整或清空对应限额即可解除。</p><p>大路红圈表示庄，蓝圈表示闲，绿色数字为和局次数。</p><p>连续发牌约每 1.1 秒一局。余牌少于 6 张时下一局自动洗牌。点击“洗牌”后，局数、走势、统计和策略计数归零，保留余额、累计盈亏及对局记录。自动洗牌或更改牌副数不清零。设置本金可清空重来。</p>')
+$('rules').onclick=()=>modal('规则说明','<p>A 算 1 点，10 和花牌算 0 点，合计取个位。任一方前两张为 8 或 9 点时直接比较，否则按百家乐补牌规则发牌。</p><p>押闲赢净赚 1 倍，押庄赢净赚 0.95 倍，按分四舍五入。和局退回本金。手动选择持续有效，点“不下注”可取消。</p><p>策略每局发牌前重新判断，满足条件时按所选方向下注。交替可从庄或闲开始。和局不计入连开、交替与局差。</p><p>均注金额固定。倍投输后翻倍、赢后复位。递增递减按初始金额输加一份、赢减一份，最低一份。和局与未下注时保持原金额。切换金额模式、修改金额、手动洗牌或重设本金时回到初始金额。</p><p>连赢和连输按策略下注的实际输赢计数，输赢反转时从 1 开始。和局、未下注和手动下注不改变计数。重置连赢连输只清除次数，保留当前注额、余额和走势。</p><p>止盈和止损仅限制策略发牌。累计盈亏为余额减去初始本金，包含手动下注，洗牌不清零。每局按完整注额结算，实际盈亏可能超过限额。达到任一限额后暂停，调整或清空对应限额即可解除。</p><p>大路红圈表示庄，蓝圈表示闲，绿色数字为和局次数。</p><p>连续发牌约每 1.1 秒一局。余牌少于 6 张时下一局自动洗牌。点击“洗牌”后，局数、走势、统计和策略计数归零，保留余额、累计盈亏及对局记录。自动洗牌或更改牌副数不清零。设置本金可清空重来。</p>')
 sync();render()
 </script></html>
