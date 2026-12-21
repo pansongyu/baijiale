@@ -310,8 +310,8 @@ $('batch').onclick=()=>{
  '<small>本轮盈亏（元）</small><div class="money '+(s.cash<before?'B':'T')+'">'+signed(s.cash-before)+'</div>'+
  '<p>共 '+rounds.length+' 局　庄 '+c.B+' · 闲 '+c.P+' · 和 '+c.T+'</p>'+
  '<p>下注 '+bets.length+' 次　赢 '+wins+' · 输 '+losses+' · 和 '+(bets.length-wins-losses)+'</p>'+
- '<p>本轮开始 ¥ '+fmt(before)+'<br>当前余额 ¥ '+fmt(s.cash)+'</p><button class="primary" id="done" style="width:100%">查看牌桌与走势</button>')
- $('done').onclick=()=>$('modal').close()
+ '<p>本轮开始 ¥ '+fmt(before)+'<br>当前余额 ¥ '+fmt(s.cash)+'</p><button class="primary" id="done" style="width:100%">查看对局记录</button>')
+ $('done').onclick=()=>{$('modal').close();$('historyBtn').click()}
 }
 $('shuffle').onclick=()=>{newShoe();render();$('result').textContent='已洗牌'}
 function modal(title,html){stop();$('title').textContent=title;$('body').innerHTML=html;$('modal').showModal()}
