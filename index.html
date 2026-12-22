@@ -111,6 +111,7 @@ const planHints=['每次都下相同金额。','输后翻倍，赢后回到初�
 function amount(){return custom()?activeLevels()[s.units-1]:s.stake*(s.auto?s.units:1)}
 s.winTarget ??= s.resetWins||0
 s.winCount ??= Math.max(0,s.betRun||0)
+s.winQualified ??= Boolean(s.winTarget && s.winCount>=s.winTarget)
 delete s.resetWins
 delete s.resetLosses
 delete s.betRun
@@ -119,7 +120,10 @@ function resetStake(){
 }
 function adjust(delta){
  if(!s.auto||!delta)return
- if(s.winTarget)s.winCount=delta>0?s.winCount+1:0
+ if(s.winTarget){
+  s.winCount=delta>0?s.winCount+1:0
+  if(s.winCount>=s.winTarget)s.winQualified=true
+ }
  if(s.plan===3)s.units=Math.min(levelCount,s.units+1)
  if(s.plan===1)s.units=delta<0?s.units*2:1
  if(s.plan===2)s.units=Math.min(levelCount,Math.max(1,s.units+(delta<0?1:-1)))
@@ -203,13 +207,13 @@ function stopReason(){
  return ''
 }
 function winReached(){
- return s.auto&&s.winTarget&&s.winCount>=s.winTarget
+ return s.auto&&s.winTarget&&s.winQualified&&shoeProfit()>0
 }
 function error(bet,newRound=false){
  if(s.auto&&!$('winTarget').validity.valid)return '连赢次数请填写非负整数'
  const reason=stopReason()
  if(!newRound&&reason)return reason+'，本轮盈亏 ¥ '+signed(shoeProfit())+'。可洗牌开始新一轮，或调整限额继续本轮。'
- if(!newRound&&winReached())return '已连赢 '+s.winCount+' 次，本轮暂停。重置连赢次数可继续本轮。'
+ if(!newRound&&winReached())return '连赢 '+s.winTarget+' 次已达标，本轮盈利 ¥ '+fmt(shoeProfit())+'，已暂停。重置连赢次数可继续本轮。'
  if(s.auto&&stopFields.some(id=>!$(id).validity.valid))return '止盈和止损请填 0 至 100 亿之间的金额，最多两位小数'
 
  if(s.auto&&!s.limits[s.mode])return '请输入正整数局数'
@@ -269,7 +273,8 @@ function preview(){
  Array.from($('levels').children).forEach((el,i)=>el.classList.toggle('current',i+1===s.units))
  $('stakeLabel').textContent=s.auto&&s.plan?'初始下注金额':'每次下注金额'
  $('wins').hidden=!s.auto
- $('runInfo').textContent=s.winTarget?'当前连赢 '+s.winCount+' / '+s.winTarget+' 次，和局跳过，达标即停。':'留空或填 0 不限制连赢次数。'
+ $('runInfo').textContent=s.winTarget?'当前连赢 '+s.winCount+' / '+s.winTarget+' 次，达标且本轮盈利才停止。':'留空或填 0 不限制连赢次数。'
+ if(s.winQualified)$('runInfo').textContent=shoeProfit()>0?'连赢已达标，本轮已盈利。':'连赢已达标，本轮盈亏转正即停，无需再次连赢。'
  $('stops').hidden=!s.auto
  $('shoeSummary').textContent='本轮起始 ¥ '+fmt(shoeBalance())+' · 本轮盈亏 ¥ '+signed(shoeProfit())
  const msg=s.deck.length<6?'本轮已结束，请洗牌或一键发完新一轮。':error(bet)
@@ -324,10 +329,11 @@ $('winTarget').oninput=({target})=>{
  if(target.validity.valid){
   s.winTarget=target.valueAsNumber||0
   if(!s.winTarget)s.winCount=0
+  s.winQualified=Boolean(s.winTarget&&s.winCount>=s.winTarget)
  }
  preview()
 }
-$('clearWins').onclick=()=>{stop();s.winCount=0;preview()}
+$('clearWins').onclick=()=>{stop();s.winCount=0;s.winQualified=false;preview()}
 for(const id of stopFields){
  const input=$(id)
  input.value=s[id]?s[id]/100:''
@@ -353,7 +359,7 @@ $('stake').oninput=e=>{stop();resetStake();s.stake=cents(e.target);preview()}
 for(let i=1;i<=12;i++)$('decks').add(new Option(i,i,false,i===s.n))
 $('decks').onchange=e=>{s.n=+e.target.value;newShoe();render()}
 function newShoe(){
- stop();s.activeBet=null;resetStake();s.winCount=0;s.resetAt=s.log.length;fresh()
+ stop();s.activeBet=null;resetStake();s.winCount=0;s.winQualified=false;s.resetAt=s.log.length;fresh()
 }
 $('batch').onclick=()=>{
  s.n=8;$('decks').value=8
@@ -380,7 +386,7 @@ $('shuffle').onclick=()=>{newShoe();render();$('result').textContent='已洗牌'
 function modal(title,html){stop();$('title').textContent=title;$('body').innerHTML=html;$('modal').showModal()}
 $('edit').onclick=()=>{
  modal('设置本金','<p>确认后将以新本金重新开始，清空所有局数、走势和盈亏，保留下注设置。</p><form><label>初始金额（元）<input type="number" id="init" required min="0.01" max="10000000000" step=".01" inputmode="decimal" value="'+s.initial/100+'"></label><button class="primary" style="width:100%">确认并重新开始</button></form>')
- $('init').form.onsubmit=e=>{e.preventDefault();s.initial=s.cash=cents($('init'));s.log=[];s.shoes=[];s.activeBet=null;resetStake();s.winCount=0;s.resetAt=0;fresh();render();$('modal').close()}
+ $('init').form.onsubmit=e=>{e.preventDefault();s.initial=s.cash=cents($('init'));s.log=[];s.shoes=[];s.activeBet=null;resetStake();s.winCount=0;s.winQualified=false;s.resetAt=0;fresh();render();$('modal').close()}
 }
 function historyGroup(start,end,label){
  const rows=s.log.slice(start,end)
@@ -407,6 +413,6 @@ $('historyBtn').onclick=()=>{
  if(latest)latest.open=true
  $('modal').scrollTop=0
 }
-$('rules').onclick=()=>modal('规则说明','<p>A 算 1 点，10 和花牌算 0 点，合计取个位。任一方前两张为 8 或 9 点时直接比较，否则按百家乐补牌规则发牌。</p><p>押闲赢净赚 1 倍，押庄赢净赚 0.95 倍，按分四舍五入。和局退回本金。手动选择持续有效，点“不下注”可取消。</p><p>每轮只需满足一次开始条件，和局不计。触发后无论输赢，每局持续下注至本轮结束，连赢达标、止盈止损或余额不足仍会暂停。庄连开后一直押闲，闲连开后一直押庄。交替达标后可选择跟随最近一次非和局结果，或押相反的一方。和局不改变方向。切换下注方向从下一局生效，无需重新达标。局差达标后每局押累计次数较少的一方，持平时沿用上一注。切换条件、修改触发局数或开始新一轮会重新判断。</p><p>均注金额固定。倍投输后翻倍、赢后复位。递增递减按自定义金额输升一档、赢退一档，最低第 1 档，最高第 30 档。递增模式每次输赢都升一档，到第 30 档后保持该档。两种模式的 30 档金额分别保存。和局与未下注时保持原金额。切换金额模式、修改金额、手动洗牌或重设本金时回到初始金额。</p><p>所有策略金额模式均可设置连赢停止。只统计策略下注，和局跳过，输一次清零。连赢达到设定次数后暂停，重置连赢次数可继续原策略，金额仍按原模式计算。新一轮从零计数。</p><p>止盈和止损仅限制策略发牌。止盈止损按当前余额与本轮起始余额之差计算，包含本轮手动下注。洗牌或继续一键发完 8 副牌时，以当时的余额重新计算，限额不变。账户累计盈亏仍按初始本金计算。每局按完整注额结算，实际盈亏可能超过限额。达到任一限额后暂停，调整或清空对应限额即可解除。</p><p>大路红圈表示庄，蓝圈表示闲，绿色数字为和局次数。</p><p>一键发完会重新洗 8 副牌，从第 1 档开始，清空本轮走势及连续计数，保留账户和历史。达到停止条件或余额不足会提前停止。连续发牌约每 1.1 秒一局。余牌少于 6 张时本轮结束。点击“洗牌”或更改牌副数后，局数、走势、统计和策略计数归零，保留余额、累计盈亏及对局记录。设置本金可清空重来。</p>')
+$('rules').onclick=()=>modal('规则说明','<p>A 算 1 点，10 和花牌算 0 点，合计取个位。任一方前两张为 8 或 9 点时直接比较，否则按百家乐补牌规则发牌。</p><p>押闲赢净赚 1 倍，押庄赢净赚 0.95 倍，按分四舍五入。和局退回本金。手动选择持续有效，点“不下注”可取消。</p><p>每轮只需满足一次开始条件，和局不计。触发后无论输赢，每局持续下注至本轮结束，连赢达标且本轮盈利、止盈止损或余额不足仍会暂停。庄连开后一直押闲，闲连开后一直押庄。交替达标后可选择跟随最近一次非和局结果，或押相反的一方。和局不改变方向。切换下注方向从下一局生效，无需重新达标。局差达标后每局押累计次数较少的一方，持平时沿用上一注。切换条件、修改触发局数或开始新一轮会重新判断。</p><p>均注金额固定。倍投输后翻倍、赢后复位。递增递减按自定义金额输升一档、赢退一档，最低第 1 档，最高第 30 档。递增模式每次输赢都升一档，到第 30 档后保持该档。两种模式的 30 档金额分别保存。和局与未下注时保持原金额。切换金额模式、修改金额、手动洗牌或重设本金时回到初始金额。</p><p>所有策略金额模式均可设置连赢停止。只统计策略下注，和局跳过，输一次清零。达到连赢次数后，若本轮盈亏大于 0 则立即暂停。亏损或回本时继续下注，首次转为盈利即停，即使中途输了也无需重新连赢。重置连赢次数可继续原策略，金额仍按原模式计算。新一轮从零计数。</p><p>止盈和止损仅限制策略发牌。止盈止损按当前余额与本轮起始余额之差计算，包含本轮手动下注。洗牌或继续一键发完 8 副牌时，以当时的余额重新计算，限额不变。账户累计盈亏仍按初始本金计算。每局按完整注额结算，实际盈亏可能超过限额。达到任一限额后暂停，调整或清空对应限额即可解除。</p><p>大路红圈表示庄，蓝圈表示闲，绿色数字为和局次数。</p><p>一键发完会重新洗 8 副牌，从第 1 档开始，清空本轮走势及连续计数，保留账户和历史。达到停止条件或余额不足会提前停止。连续发牌约每 1.1 秒一局。余牌少于 6 张时本轮结束。点击“洗牌”或更改牌副数后，局数、走势、统计和策略计数归零，保留余额、累计盈亏及对局记录。设置本金可清空重来。</p>')
 sync();render()
 </script></html>
