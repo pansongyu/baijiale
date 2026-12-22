@@ -31,7 +31,16 @@ dialog{width:min(450px,94%);color:inherit;max-height:85vh}dialog::backdrop{backg
 #batch{grid-column:1/-1;background:#ecf6f1;color:#135e4d;border-color:#c7e3d7;height:42px}
 #batch:disabled{opacity:.55}
 @media(min-width:901px){main:has(#config:not([hidden])){grid-template-rows:auto auto 1fr}main:has(#config:not([hidden])) .account{grid-area:1/2/4/3;align-self:start}main:has(#config:not([hidden])) section:last-child{grid-column:1;align-self:start}}
-#nextBatch{width:100%;margin-top:10px}#nextBatch:disabled{opacity:.5;cursor:default}</style>
+#nextBatch{width:100%;margin-top:10px}#nextBatch:disabled{opacity:.5;cursor:default}#body details{margin-top:12px;border:1px solid #dce6e0;border-radius:10px;overflow:hidden}
+#body summary{cursor:pointer;padding:11px;background:#edf6f2;color:#155e4b;font-weight:600}
+#body summary small{display:block;margin-top:4px;font-weight:400}
+.historyRows{overflow:auto;max-height:45vh}
+.historyRows table{white-space:nowrap;width:100%}
+.historyRows td,.historyRows th{padding:9px 5px}
+.historyRows th{position:sticky;top:0;background:white}
+dialog:has(details){width:min(560px,96%)}
+@media(max-width:540px){dialog:has(details){padding:12px}.historyRows table{font-size:12px}.historyRows td,.historyRows th{padding:9px 3px}}
+</style>
 <header><nav>
 <svg style="width:36px;height:40px" viewBox="0 0 40 42"><rect x="3" y="6" width="24" height="31" rx="5" fill="#c8a364" transform="rotate(-14 15 21)"/><rect x="11" y="4" width="25" height="33" rx="5" fill="#10634f" stroke="white" stroke-width="2" transform="rotate(10 23 20)"/><text x="15" y="27" fill="white" font-size="21">♠</text></svg>
 <strong>百家乐模拟器</strong><span class="local">本地模拟</span>
@@ -122,8 +131,14 @@ function fresh(){
  let j=Math.floor(Math.random()*(i+1));[s.deck[i],s.deck[j]]=[s.deck[j],s.deck[i]]
  }
  s.start=s.log.length
+ if(s.shoes){
+  if(s.shoes.at(-1)?.start===s.start)s.shoes.pop()
+  s.shoes.push({start:s.start,decks:s.n})
+ }
 }
 if(!s.deck)fresh()
+// Older saves only retain the most recent shoe boundary.
+s.shoes ??= [{start:s.start??0,decks:s.n}]
 const fmt=c=>(c/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
 const signed=c=>(c>0?'+':'')+fmt(c)
 const value=c=>(c%13+1)%10*(c%13<9)
@@ -270,7 +285,7 @@ function render(){
  $('balance').textContent=fmt(s.cash)
  $('profit').textContent=signed(s.cash-s.initial)
  $('profit').className=s.cash<s.initial?'B':'T'
- $('total').textContent='共 '+n+' 局'
+ $('total').textContent='第 '+s.shoes.length+' 轮 · 共 '+n+' 局'
  $('diff').textContent='庄闲相差 '+Math.abs(c.B-c.P)+' 局'
  $('stats').innerHTML=['B','P','T'].map(k=>{
  const pct=Math.round(100*c[k]/(n||1))
@@ -346,7 +361,7 @@ $('batch').onclick=()=>{
  render()
  const rounds=currentRounds(),bets=rounds.filter(r=>r.amt),c=counts()
  const wins=bets.filter(r=>r.delta>0).length,losses=bets.filter(r=>r.delta<0).length
- modal('8 副牌模拟结果','<p>'+(problem||'本轮完成，剩余 '+s.deck.length+' 张牌不足以保证下一局发牌。')+'</p>'+
+ modal('第 '+s.shoes.length+' 轮 · 8 副牌模拟结果','<p>'+(problem||'本轮完成，剩余 '+s.deck.length+' 张牌不足以保证下一局发牌。')+'</p>'+
  '<small>本轮盈亏（元）</small><div class="money '+(s.cash<before?'B':'T')+'">'+signed(s.cash-before)+'</div>'+
  '<p>共 '+rounds.length+' 局　庄 '+c.B+' · 闲 '+c.P+' · 和 '+c.T+'</p>'+
  '<p>下注 '+bets.length+' 次　赢 '+wins+' · 输 '+losses+' · 和 '+(bets.length-wins-losses)+'</p>'+
@@ -359,9 +374,33 @@ $('shuffle').onclick=()=>{newShoe();render();$('result').textContent='已洗牌'
 function modal(title,html){stop();$('title').textContent=title;$('body').innerHTML=html;$('modal').showModal()}
 $('edit').onclick=()=>{
  modal('设置本金','<p>确认后将以新本金重新开始，清空所有局数、走势和盈亏，保留下注设置。</p><form><label>初始金额（元）<input type="number" id="init" required min="0.01" max="10000000000" step=".01" inputmode="decimal" value="'+s.initial/100+'"></label><button class="primary" style="width:100%">确认并重新开始</button></form>')
- $('init').form.onsubmit=e=>{e.preventDefault();s.initial=s.cash=cents($('init'));s.log=[];s.activeBet=null;resetStake();s.winCount=0;s.resetAt=0;fresh();render();$('modal').close()}
+ $('init').form.onsubmit=e=>{e.preventDefault();s.initial=s.cash=cents($('init'));s.log=[];s.shoes=[];s.activeBet=null;resetStake();s.winCount=0;s.resetAt=0;fresh();render();$('modal').close()}
 }
-$('historyBtn').onclick=()=>modal('对局记录',s.log.length?'<table><tr><th>局</th><th>结果</th><th>下注</th><th>盈亏</th><th>余额</th></tr>'+s.log.map((r,i)=>'<tr><td>'+(i+1)+'</td><td class="'+r.w+'">'+names[r.w]+' '+points(r.p)+':'+points(r.b)+'</td><td>'+(r.amt?names[r.bet]+fmt(r.amt):'—')+'</td><td>'+signed(r.delta)+'</td><td>'+fmt(r.cash)+'</td></tr>').reverse().join('')+'</table>':'<p>暂无记录，发牌后可查看每局结算。</p>')
+function historyGroup(start,end,label){
+ const rows=s.log.slice(start,end)
+ const profit=rows.reduce((sum,r)=>sum+r.delta,0)
+ const group=document.createElement('details')
+ group.innerHTML='<summary>'+label+'<small>共 '+rows.length+' 局 · 盈亏 ¥ '+signed(profit)+'</small></summary>'
+ group.ontoggle=()=>{
+  if(!group.open||group.querySelector('table'))return
+  const entries=rows.map((r,i)=>'<tr><td>'+(i+1)+'</td><td class="'+r.w+'">'+names[r.w]+' '+points(r.p)+':'+points(r.b)+'</td><td>'+(r.amt?names[r.bet]+fmt(r.amt):'—')+'</td><td>'+signed(r.delta)+'</td><td>'+fmt(r.cash)+'</td></tr>')
+  group.insertAdjacentHTML('beforeend','<div class="historyRows"><table><thead><tr><th>局</th><th>结果</th><th>下注</th><th>盈亏</th><th>余额</th></tr></thead><tbody>'+entries.reverse().join('')+'</tbody></table></div>')
+ }
+ $('body').append(group)
+}
+$('historyBtn').onclick=()=>{
+ modal('对局记录',s.log.length?'':'<p>暂无记录，发牌后可查看每局结算。</p>')
+ let end=s.log.length
+ for(let i=s.shoes.length-1;i>=0;i--){
+  const {start,decks}=s.shoes[i]
+  if(end>start)historyGroup(start,end,'第 '+(i+1)+' 轮 · '+decks+' 副牌')
+  end=start
+ }
+ if(end)historyGroup(0,end,'早期记录（未分轮）')
+ const latest=$('body').querySelector('details')
+ if(latest)latest.open=true
+ $('modal').scrollTop=0
+}
 $('rules').onclick=()=>modal('规则说明','<p>A 算 1 点，10 和花牌算 0 点，合计取个位。任一方前两张为 8 或 9 点时直接比较，否则按百家乐补牌规则发牌。</p><p>押闲赢净赚 1 倍，押庄赢净赚 0.95 倍，按分四舍五入。和局退回本金。手动选择持续有效，点“不下注”可取消。</p><p>每轮只需满足一次开始条件，和局不计。触发后无论输赢，每局持续下注至本轮结束，连赢达标、止盈止损或余额不足仍会暂停。庄连开后一直押闲，闲连开后一直押庄。交替达标后跟随最近一次非和局结果。局差达标后每局押累计次数较少的一方，持平时沿用上一注。切换条件、修改触发局数或开始新一轮会重新判断。</p><p>均注金额固定。倍投输后翻倍、赢后复位。递增递减按自定义金额输升一档、赢退一档，最低第 1 档，最高第 30 档。递增模式每次输赢都升一档，到第 30 档后保持该档。两种模式的 30 档金额分别保存。和局与未下注时保持原金额。切换金额模式、修改金额、手动洗牌或重设本金时回到初始金额。</p><p>所有策略金额模式均可设置连赢停止。只统计策略下注，和局跳过，输一次清零。连赢达到设定次数后暂停，重置连赢次数可继续原策略，金额仍按原模式计算。新一轮从零计数。</p><p>止盈和止损仅限制策略发牌。止盈止损按当前余额与本轮起始余额之差计算，包含本轮手动下注。洗牌或继续一键发完 8 副牌时，以当时的余额重新计算，限额不变。账户累计盈亏仍按初始本金计算。每局按完整注额结算，实际盈亏可能超过限额。达到任一限额后暂停，调整或清空对应限额即可解除。</p><p>大路红圈表示庄，蓝圈表示闲，绿色数字为和局次数。</p><p>一键发完会重新洗 8 副牌，从第 1 档开始，清空本轮走势及连续计数，保留账户和历史。达到停止条件或余额不足会提前停止。连续发牌约每 1.1 秒一局。余牌少于 6 张时本轮结束。点击“洗牌”或更改牌副数后，局数、走势、统计和策略计数归零，保留余额、累计盈亏及对局记录。设置本金可清空重来。</p>')
 sync();render()
 </script></html>
