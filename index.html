@@ -65,7 +65,7 @@ dialog{width:min(450px,94%);color:inherit;max-height:85vh}dialog::backdrop{backg
 <div class="auto" id="stops" hidden>
 <label>止盈金额（元）<input id="takeProfit" type="number" min="0" max="10000000000" step=".01" inputmode="decimal" placeholder="不限"></label>
 <label>止损金额（元）<input id="stopLoss" type="number" min="0" max="10000000000" step=".01" inputmode="decimal" placeholder="不限"></label>
-<p>按账户累计盈亏判断，达到任一金额即停。留空或填 0 不限。</p>
+<p id="shoeSummary"></p><p>按本轮盈亏判断，每次洗牌重新计算。留空或填 0 不限。</p>
 </div>
 <div id="status" class="status" aria-live="polite"></div>
 </section>
@@ -171,9 +171,15 @@ delete s.winLimit
 delete s.lossLimit
 delete s.streak
 const stopFields=['takeProfit','stopLoss']
+function shoeBalance(){
+ return s.log[s.start-1]?.cash ?? s.initial
+}
+function shoeProfit(){
+ return s.cash-shoeBalance()
+}
 function stopReason(){
  if(!s.auto)return ''
- const net=s.cash-s.initial
+ const net=shoeProfit()
  if(s.takeProfit && net>=s.takeProfit)return '已止盈'
  if(s.stopLoss && net<=-s.stopLoss)return '已止损'
  return ''
@@ -184,7 +190,7 @@ function winReached(){
 function error(bet,newRound=false){
  if(s.auto&&!$('winTarget').validity.valid)return '连赢次数请填写非负整数'
  const reason=stopReason()
- if(reason)return reason+'，累计盈亏 ¥ '+signed(s.cash-s.initial)+'。调整限额或重设本金后可继续发牌。'
+ if(!newRound&&reason)return reason+'，本轮盈亏 ¥ '+signed(shoeProfit())+'。可洗牌开始新一轮，或调整限额继续本轮。'
  if(!newRound&&winReached())return '已连赢 '+s.winCount+' 次，本轮暂停。重置连赢次数可继续本轮。'
  if(s.auto&&stopFields.some(id=>!$(id).validity.valid))return '止盈和止损请填 0 至 100 亿之间的金额，最多两位小数'
 
@@ -245,6 +251,7 @@ function preview(){
  $('wins').hidden=!s.auto
  $('runInfo').textContent=s.winTarget?'当前连赢 '+s.winCount+' / '+s.winTarget+' 次，和局跳过，达标即停。':'留空或填 0 不限制连赢次数。'
  $('stops').hidden=!s.auto
+ $('shoeSummary').textContent='本轮起始 ¥ '+fmt(shoeBalance())+' · 本轮盈亏 ¥ '+signed(shoeProfit())
  const msg=s.deck.length<6?'本轮已结束，请洗牌或一键发完新一轮。':error(bet)
  $('batch').disabled=!!error(s.auto?'N':s.manual,true)||!!(s.auto&&!amount())
  $('deal').disabled=$('play').disabled=!!msg
@@ -328,9 +335,9 @@ function newShoe(){
  stop();s.activeBet=null;resetStake();s.winCount=0;s.resetAt=s.log.length;fresh()
 }
 $('batch').onclick=()=>{
- const before=s.cash
  s.n=8;$('decks').value=8
  newShoe()
+ const before=shoeBalance()
  let problem
  while(s.deck.length>=6){
   problem=playRound()
@@ -355,6 +362,6 @@ $('edit').onclick=()=>{
  $('init').form.onsubmit=e=>{e.preventDefault();s.initial=s.cash=cents($('init'));s.log=[];s.activeBet=null;resetStake();s.winCount=0;s.resetAt=0;fresh();render();$('modal').close()}
 }
 $('historyBtn').onclick=()=>modal('对局记录',s.log.length?'<table><tr><th>局</th><th>结果</th><th>下注</th><th>盈亏</th><th>余额</th></tr>'+s.log.map((r,i)=>'<tr><td>'+(i+1)+'</td><td class="'+r.w+'">'+names[r.w]+' '+points(r.p)+':'+points(r.b)+'</td><td>'+(r.amt?names[r.bet]+fmt(r.amt):'—')+'</td><td>'+signed(r.delta)+'</td><td>'+fmt(r.cash)+'</td></tr>').reverse().join('')+'</table>':'<p>暂无记录，发牌后可查看每局结算。</p>')
-$('rules').onclick=()=>modal('规则说明','<p>A 算 1 点，10 和花牌算 0 点，合计取个位。任一方前两张为 8 或 9 点时直接比较，否则按百家乐补牌规则发牌。</p><p>押闲赢净赚 1 倍，押庄赢净赚 0.95 倍，按分四舍五入。和局退回本金。手动选择持续有效，点“不下注”可取消。</p><p>每轮只需满足一次开始条件，和局不计。触发后无论输赢，每局持续下注至本轮结束，连赢达标、止盈止损或余额不足仍会暂停。庄连开后一直押闲，闲连开后一直押庄。交替达标后跟随最近一次非和局结果。局差达标后每局押累计次数较少的一方，持平时沿用上一注。切换条件、修改触发局数或开始新一轮会重新判断。</p><p>均注金额固定。倍投输后翻倍、赢后复位。递增递减按自定义金额输升一档、赢退一档，最低第 1 档，最高第 30 档。递增模式每次输赢都升一档，到第 30 档后保持该档。两种模式的 30 档金额分别保存。和局与未下注时保持原金额。切换金额模式、修改金额、手动洗牌或重设本金时回到初始金额。</p><p>所有策略金额模式均可设置连赢停止。只统计策略下注，和局跳过，输一次清零。连赢达到设定次数后暂停，重置连赢次数可继续原策略，金额仍按原模式计算。新一轮从零计数。</p><p>止盈和止损仅限制策略发牌。累计盈亏为余额减去初始本金，包含手动下注，洗牌不清零。每局按完整注额结算，实际盈亏可能超过限额。达到任一限额后暂停，调整或清空对应限额即可解除。</p><p>大路红圈表示庄，蓝圈表示闲，绿色数字为和局次数。</p><p>一键发完会重新洗 8 副牌，从第 1 档开始，清空本轮走势及连续计数，保留账户和历史。达到停止条件或余额不足会提前停止。连续发牌约每 1.1 秒一局。余牌少于 6 张时本轮结束。点击“洗牌”或更改牌副数后，局数、走势、统计和策略计数归零，保留余额、累计盈亏及对局记录。设置本金可清空重来。</p>')
+$('rules').onclick=()=>modal('规则说明','<p>A 算 1 点，10 和花牌算 0 点，合计取个位。任一方前两张为 8 或 9 点时直接比较，否则按百家乐补牌规则发牌。</p><p>押闲赢净赚 1 倍，押庄赢净赚 0.95 倍，按分四舍五入。和局退回本金。手动选择持续有效，点“不下注”可取消。</p><p>每轮只需满足一次开始条件，和局不计。触发后无论输赢，每局持续下注至本轮结束，连赢达标、止盈止损或余额不足仍会暂停。庄连开后一直押闲，闲连开后一直押庄。交替达标后跟随最近一次非和局结果。局差达标后每局押累计次数较少的一方，持平时沿用上一注。切换条件、修改触发局数或开始新一轮会重新判断。</p><p>均注金额固定。倍投输后翻倍、赢后复位。递增递减按自定义金额输升一档、赢退一档，最低第 1 档，最高第 30 档。递增模式每次输赢都升一档，到第 30 档后保持该档。两种模式的 30 档金额分别保存。和局与未下注时保持原金额。切换金额模式、修改金额、手动洗牌或重设本金时回到初始金额。</p><p>所有策略金额模式均可设置连赢停止。只统计策略下注，和局跳过，输一次清零。连赢达到设定次数后暂停，重置连赢次数可继续原策略，金额仍按原模式计算。新一轮从零计数。</p><p>止盈和止损仅限制策略发牌。止盈止损按当前余额与本轮起始余额之差计算，包含本轮手动下注。洗牌或继续一键发完 8 副牌时，以当时的余额重新计算，限额不变。账户累计盈亏仍按初始本金计算。每局按完整注额结算，实际盈亏可能超过限额。达到任一限额后暂停，调整或清空对应限额即可解除。</p><p>大路红圈表示庄，蓝圈表示闲，绿色数字为和局次数。</p><p>一键发完会重新洗 8 副牌，从第 1 档开始，清空本轮走势及连续计数，保留账户和历史。达到停止条件或余额不足会提前停止。连续发牌约每 1.1 秒一局。余牌少于 6 张时本轮结束。点击“洗牌”或更改牌副数后，局数、走势、统计和策略计数归零，保留余额、累计盈亏及对局记录。设置本金可清空重来。</p>')
 sync();render()
 </script></html>
