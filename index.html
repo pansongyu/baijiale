@@ -62,7 +62,7 @@ dialog:has(details){width:min(560px,96%)}
 <h2 data-icon="wallet">模拟账户<button class="push link" id="edit" data-icon="edit">设置本金</button></h2>
 <div class="row balance" style="flex-wrap:wrap"><div><small>当前余额（元）</small><div class="money" id="balance"></div></div><div style="text-align:right"><small>累计盈亏</small><div id="profit" style="font-size:19px;font-weight:bold"></div></div></div>
 <div class="tabs"><button id="manual">手动下注</button><button id="strategy">策略下注</button></div>
-<div id="config" class="auto" hidden><label>开始下注条件<select id="mode"><option>庄连续开出</option><option>闲连续开出</option><option>庄闲连续交替</option><option>庄闲累计局差</option></select></label><label id="limitLabel">局数<input type="number" id="limit" min="1"></label><p id="hint"></p></div>
+<div id="config" class="auto" hidden><label>开始下注条件<select id="mode"><option>庄连续开出</option><option>闲连续开出</option><option>庄闲连续交替</option><option>庄闲累计局差</option></select></label><label id="limitLabel">局数<input type="number" id="limit" min="1"></label><label id="altLabel" style="grid-column:1/-1" hidden>交替达标后的下注方式<select id="altDirection"><option value="same">开庄下庄，开闲下闲</option><option value="opposite">开庄下闲，开闲下庄</option></select></label><p id="hint"></p></div>
 <div class="field" id="direction"><label>下注方向</label><div class="row choices"><button class="P" id="P">闲</button><button class="B" id="B">庄</button><button id="N" class="neutral">不下注</button></div></div>
 <div class="field"><label id="planLabel" hidden>金额模式<select id="plan"><option>均注</option><option>倍投</option><option>递增递减</option><option>递增</option></select></label><small id="planHint" hidden></small>
 <div id="levelPages" class="tabs" hidden><button>1–10 档</button><button>11–20 档</button><button>21–30 档</button></div><div id="levels" hidden></div><label id="stakeLabel" for="stake">每次下注金额</label><div class="amount"><input id="stake" type="number" min=".01" step=".01" inputmode="decimal"></div></div>
@@ -174,7 +174,10 @@ function next(c){
  if(!s.activeBet&&(!s.limits[s.mode]||c.progress[s.mode]<s.limits[s.mode]))return 'N'
  if(s.mode===0)return 'P'
  if(s.mode===1)return 'B'
- if(s.mode===2)return c.last
+ if(s.mode===2){
+  if(!c.last)return 'N'
+  return s.altOpposite?(c.last==='B'?'P':'B'):c.last
+ }
  if(c.B===c.P)return s.activeBet||'N'
  return c.B>c.P?'P':'B'
 }
@@ -253,7 +256,9 @@ function preview(){
  const c=counts(),bet=next(c),m=s.mode
  $('manual').className=s.auto?'':'active';$('strategy').className=s.auto?'active':''
  $('config').hidden=!s.auto;$('direction').hidden=s.auto
- const hints=['庄连开后持续押闲','闲连开后持续押庄','交替达标后，开庄下庄、开闲下闲','局差达标后押次数较少的一方，持平时沿用上一注']
+ $('altLabel').hidden=!s.auto||m!==2
+ $('altDirection').value=s.altOpposite?'opposite':'same'
+ const hints=['庄连开后持续押闲','闲连开后持续押庄','按最近一次非和局结果决定方向','局差达标后押次数较少的一方，持平时沿用上一注']
  $('hint').textContent=hints[m]+'。'+(s.deck.length<6?'本轮已结束。':bet!=='N'?'已触发，本轮持续下注。':'跳过和局，当前 '+c.progress[m]+' / '+(s.limits[m]||'—')+' 局。')
  for(let id of ['P','B','N'])$(id).classList.toggle('active',id===s.manual)
  $('planLabel').hidden=$('planHint').hidden=!s.auto
@@ -308,6 +313,7 @@ function sync(){
 }
 $('manual').onclick=()=>{s.auto=false;sync()}
 $('strategy').onclick=()=>{s.auto=true;sync()}
+$('altDirection').onchange=e=>{stop();s.altOpposite=e.target.value==='opposite';preview()}
 $('mode').onchange=e=>{s.activeBet=null;s.mode=e.target.selectedIndex;sync()}
 $('limit').oninput=e=>{stop();s.activeBet=null;let v=e.target.valueAsNumber;s.limits[s.mode]=Number.isSafeInteger(v)&&v>0?v:0;preview()}
 for(const id of ['P','B','N'])$(id).onclick=()=>{stop();s.manual=id;preview()}
@@ -401,6 +407,6 @@ $('historyBtn').onclick=()=>{
  if(latest)latest.open=true
  $('modal').scrollTop=0
 }
-$('rules').onclick=()=>modal('规则说明','<p>A 算 1 点，10 和花牌算 0 点，合计取个位。任一方前两张为 8 或 9 点时直接比较，否则按百家乐补牌规则发牌。</p><p>押闲赢净赚 1 倍，押庄赢净赚 0.95 倍，按分四舍五入。和局退回本金。手动选择持续有效，点“不下注”可取消。</p><p>每轮只需满足一次开始条件，和局不计。触发后无论输赢，每局持续下注至本轮结束，连赢达标、止盈止损或余额不足仍会暂停。庄连开后一直押闲，闲连开后一直押庄。交替达标后跟随最近一次非和局结果。局差达标后每局押累计次数较少的一方，持平时沿用上一注。切换条件、修改触发局数或开始新一轮会重新判断。</p><p>均注金额固定。倍投输后翻倍、赢后复位。递增递减按自定义金额输升一档、赢退一档，最低第 1 档，最高第 30 档。递增模式每次输赢都升一档，到第 30 档后保持该档。两种模式的 30 档金额分别保存。和局与未下注时保持原金额。切换金额模式、修改金额、手动洗牌或重设本金时回到初始金额。</p><p>所有策略金额模式均可设置连赢停止。只统计策略下注，和局跳过，输一次清零。连赢达到设定次数后暂停，重置连赢次数可继续原策略，金额仍按原模式计算。新一轮从零计数。</p><p>止盈和止损仅限制策略发牌。止盈止损按当前余额与本轮起始余额之差计算，包含本轮手动下注。洗牌或继续一键发完 8 副牌时，以当时的余额重新计算，限额不变。账户累计盈亏仍按初始本金计算。每局按完整注额结算，实际盈亏可能超过限额。达到任一限额后暂停，调整或清空对应限额即可解除。</p><p>大路红圈表示庄，蓝圈表示闲，绿色数字为和局次数。</p><p>一键发完会重新洗 8 副牌，从第 1 档开始，清空本轮走势及连续计数，保留账户和历史。达到停止条件或余额不足会提前停止。连续发牌约每 1.1 秒一局。余牌少于 6 张时本轮结束。点击“洗牌”或更改牌副数后，局数、走势、统计和策略计数归零，保留余额、累计盈亏及对局记录。设置本金可清空重来。</p>')
+$('rules').onclick=()=>modal('规则说明','<p>A 算 1 点，10 和花牌算 0 点，合计取个位。任一方前两张为 8 或 9 点时直接比较，否则按百家乐补牌规则发牌。</p><p>押闲赢净赚 1 倍，押庄赢净赚 0.95 倍，按分四舍五入。和局退回本金。手动选择持续有效，点“不下注”可取消。</p><p>每轮只需满足一次开始条件，和局不计。触发后无论输赢，每局持续下注至本轮结束，连赢达标、止盈止损或余额不足仍会暂停。庄连开后一直押闲，闲连开后一直押庄。交替达标后可选择跟随最近一次非和局结果，或押相反的一方。和局不改变方向。切换下注方向从下一局生效，无需重新达标。局差达标后每局押累计次数较少的一方，持平时沿用上一注。切换条件、修改触发局数或开始新一轮会重新判断。</p><p>均注金额固定。倍投输后翻倍、赢后复位。递增递减按自定义金额输升一档、赢退一档，最低第 1 档，最高第 30 档。递增模式每次输赢都升一档，到第 30 档后保持该档。两种模式的 30 档金额分别保存。和局与未下注时保持原金额。切换金额模式、修改金额、手动洗牌或重设本金时回到初始金额。</p><p>所有策略金额模式均可设置连赢停止。只统计策略下注，和局跳过，输一次清零。连赢达到设定次数后暂停，重置连赢次数可继续原策略，金额仍按原模式计算。新一轮从零计数。</p><p>止盈和止损仅限制策略发牌。止盈止损按当前余额与本轮起始余额之差计算，包含本轮手动下注。洗牌或继续一键发完 8 副牌时，以当时的余额重新计算，限额不变。账户累计盈亏仍按初始本金计算。每局按完整注额结算，实际盈亏可能超过限额。达到任一限额后暂停，调整或清空对应限额即可解除。</p><p>大路红圈表示庄，蓝圈表示闲，绿色数字为和局次数。</p><p>一键发完会重新洗 8 副牌，从第 1 档开始，清空本轮走势及连续计数，保留账户和历史。达到停止条件或余额不足会提前停止。连续发牌约每 1.1 秒一局。余牌少于 6 张时本轮结束。点击“洗牌”或更改牌副数后，局数、走势、统计和策略计数归零，保留余额、累计盈亏及对局记录。设置本金可清空重来。</p>')
 sync();render()
 </script></html>
