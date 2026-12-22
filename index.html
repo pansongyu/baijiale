@@ -221,6 +221,21 @@ function error(bet,newRound=false){
  if(bet!=='N'&&!amount())return '请填写有效金额，最多两位小数'
  if(bet!=='N'&&amount()>s.cash)return '余额不足，下一注需要 ¥ '+fmt(amount())+'，请调整金额'
 }
+function roundStop(){
+ const reasons=[]
+ const limit=stopReason()
+ if(limit)reasons.push(limit+'（¥ '+fmt(s.takeProfit&&shoeProfit()>=s.takeProfit?s.takeProfit:s.stopLoss)+'）')
+ if(winReached())reasons.push('连赢 '+s.winTarget+' 次达标且本轮盈利')
+ if(s.deck.length<6)reasons.push('牌靴结束（剩 '+s.deck.length+' 张）')
+ else if(!reasons.length&&next(counts())!=='N'&&amount()>s.cash)reasons.push('余额不足（下一注 ¥ '+fmt(amount())+'）')
+ return reasons.join('、')
+}
+function markStop(reason){
+ if(s.log.length>s.start&&s.log.at(-1).stop===''){
+  s.log.at(-1).stop=reason
+  save()
+ }
+}
 function playRound(){
  const bet=next(counts())
  const problem=error(bet);if(problem)return problem
@@ -230,6 +245,7 @@ function playRound(){
  adjust(delta)
  if(s.auto&&bet!=='N')s.activeBet=bet
  s.log.push({...r,bet,amt,delta,cash:s.cash})
+ s.log.at(-1).stop=roundStop()
 }
 function deal(){
  if(playRound()){stop();return}
@@ -307,7 +323,7 @@ function render(){
 function stop(){clearInterval(timer);timer=null;$('play').lastChild.textContent='连续发牌';$('play').querySelector('path').setAttribute('d',icons.play)}
 $('deal').onclick=()=>{stop();deal()}
 $('play').onclick=()=>{
- if(timer)return stop()
+ if(timer){markStop('手动暂停');return stop()}
  timer=setInterval(deal,1100)
  $('play').lastChild.textContent='暂停发牌';$('play').querySelector('path').setAttribute('d','M8 5v14M16 5v14')
  deal()
@@ -357,13 +373,14 @@ $('plan').onchange=e=>{stop();s.plan=e.target.selectedIndex
  resetStake();showLevels(0);preview()}
 $('stake').oninput=e=>{stop();resetStake();s.stake=cents(e.target);preview()}
 for(let i=1;i<=12;i++)$('decks').add(new Option(i,i,false,i===s.n))
-$('decks').onchange=e=>{s.n=+e.target.value;newShoe();render()}
-function newShoe(){
+$('decks').onchange=e=>{s.n=+e.target.value;newShoe('更改牌副数');render()}
+function newShoe(reason='手动洗牌'){
+ markStop(reason)
  stop();s.activeBet=null;resetStake();s.winCount=0;s.winQualified=false;s.resetAt=s.log.length;fresh()
 }
 $('batch').onclick=()=>{
  s.n=8;$('decks').value=8
- newShoe()
+ newShoe('手动开始新一轮')
  const before=shoeBalance()
  let problem
  while(s.deck.length>=6){
@@ -393,10 +410,23 @@ function historyGroup(start,end,label){
  const profit=rows.reduce((sum,r)=>sum+r.delta,0)
  const group=document.createElement('details')
  group.innerHTML='<summary>'+label+'<small>共 '+rows.length+' 局 · 盈亏 ¥ '+signed(profit)+'</small></summary>'
+ const info=document.createElement('small')
+ const reason=rows.at(-1).stop
+ info.textContent=reason?'停止原因 · '+reason:reason===''?'本轮进行中':'停止原因 · 旧版未记录'
+ group.querySelector('summary').append(info)
  group.ontoggle=()=>{
   if(!group.open||group.querySelector('table'))return
   const entries=rows.map((r,i)=>'<tr><td>'+(i+1)+'</td><td class="'+r.w+'">'+names[r.w]+' '+points(r.p)+':'+points(r.b)+'</td><td>'+(r.amt?names[r.bet]+fmt(r.amt):'—')+'</td><td>'+signed(r.delta)+'</td><td>'+fmt(r.cash)+'</td></tr>')
   group.insertAdjacentHTML('beforeend','<div class="historyRows"><table><thead><tr><th>局</th><th>结果</th><th>下注</th><th>盈亏</th><th>余额</th></tr></thead><tbody>'+entries.reverse().join('')+'</tbody></table></div>')
+  const table=group.querySelector('tbody')
+  rows.forEach((row,i)=>{
+   if(!row.stop||i===rows.length-1)return
+   const note=table.insertRow(rows.length-i)
+   const cell=note.insertCell()
+   cell.colSpan=5
+   cell.className='muted'
+   cell.textContent='第 '+(i+1)+' 局后 · '+row.stop
+  })
  }
  $('body').append(group)
 }
