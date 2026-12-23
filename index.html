@@ -187,23 +187,31 @@ function currentRounds(){return s.log.slice(s.resetAt || 0)}
 function trialResult(r){
  return r.w==='T'?'和':r.trial===r.w?'赢':'输'
 }
+function trialStats(rows){
+ let wins=0,losses=0,ties=0
+ for(const {trial,w} of rows){
+  if(!trial)continue
+  if(w==='T')ties++
+  else if(trial===w)wins++
+  else losses++
+ }
+ return {wins,losses,total:wins+losses+ties,gap:losses-wins}
+}
 function trialSummary(rows){
- const trials=rows.filter(r=>r.trial)
- if(!trials.length)return ''
- const lost=trials.filter(r=>trialResult(r)==='输').length
- return '试算 '+trials.length+' 次 · 累计输 '+lost+' 次'
+ const t=trialStats(rows)
+ return t.total?'试算 '+t.total+' 次 · 输 '+t.losses+' · 赢 '+t.wins+' · 差额 '+t.gap:''
 }
 function counts(){
- let B=0,P=0,T=0,last='',run=0,alt=0,trialLosses=0
- for(const {w,trial} of currentRounds()){
- if(trial&&w!=='T'&&trial!==w)trialLosses++
+ const rows=currentRounds(),trial=trialStats(rows)
+ let B=0,P=0,T=0,last='',run=0,alt=0
+ for(const {w} of rows){
  if(w==='T'){T++;continue}
  w==='B'?B++:P++
  run=w===last?run+1:1
  alt=w!==last?alt+1:1
  last=w
  }
- return {B,P,T,last,progress:[last==='B'?run:0,last==='P'?run:0,alt,Math.abs(B-P),trialLosses]}
+ return {B,P,T,last,trial,progress:[last==='B'?run:0,last==='P'?run:0,alt,Math.abs(B-P),trial.gap]}
 }
 function next(c){
  if(!s.auto)return s.manual
@@ -313,11 +321,11 @@ function preview(){
  $('config').hidden=!s.auto;$('direction').hidden=s.auto
  $('altLabel').hidden=!s.auto||m!==2
  $('altDirection').value=s.altOpposite?'opposite':'same'
- $('limitLabel').firstChild.nodeValue=m===trialMode?'累计输次':'局数'
+ $('limitLabel').firstChild.nodeValue=m===trialMode?'输赢差额':'局数'
  const hints=['庄连开后持续押闲','闲连开后持续押庄','按最近一次非和局结果决定方向','局差达标后押次数较少的一方，持平时沿用上一注']
  $('hint').textContent=hints[m]+'。'+(s.deck.length<6?'本轮已结束。':bet!=='N'?'已触发，本轮持续下注。':'跳过和局，当前 '+c.progress[m]+' / '+(s.limits[m]||'—')+' 局。')
  if(m===trialMode){
-  $('hint').textContent='从第 2 局起跟随上次庄闲结果试算，不扣余额。累计输 '+c.progress[m]+' / '+(s.limits[m]||'—')+' 次。'+(bet==='N'?'赢局不清零，和局跳过。':'已达标，按上次庄闲结果持续下注。')
+  $('hint').textContent='试算输 '+c.trial.losses+' 次 − 赢 '+c.trial.wins+' 次 = '+c.trial.gap+' 次。'+(bet==='N'?'和局跳过，差额达到 '+(s.limits[m]||'—')+' 次后，下一局开始下注。':'已开始跟随上局下注。')
  }
  for(let id of ['P','B','N'])$(id).classList.toggle('active',id===s.manual)
  $('planLabel').hidden=$('planHint').hidden=!s.auto
@@ -500,6 +508,6 @@ $('historyBtn').onclick=()=>{
  if(latest)latest.open=true
  $('modal').scrollTop=0
 }
-$('rules').onclick=()=>modal('规则说明','<p>A 算 1 点，10 和花牌算 0 点，合计取个位。任一方前两张为 8 或 9 点时直接比较，否则按百家乐补牌规则发牌。</p><p>押闲赢净赚 1 倍，押庄赢净赚 0.95 倍，按分四舍五入。和局退回本金。手动选择持续有效，点“不下注”可取消。</p><p>跟随上局试算从第 2 局起押最近一次非和局结果。试算不影响余额、金额档位或连赢计数。累计输够设定次数后，从下一局开始用模拟账户跟随下注，洗牌后重新试算。</p><p>每轮只需满足一次开始条件，和局不计。触发后无论输赢，每局持续下注至本轮结束，连赢达标且本轮盈利、止盈止损或余额不足仍会暂停。庄连开后一直押闲，闲连开后一直押庄。交替达标后可选择跟随最近一次非和局结果，或押相反的一方。和局不改变方向。切换下注方向从下一局生效，无需重新达标。局差达标后每局押累计次数较少的一方，持平时沿用上一注。切换条件、修改触发局数或开始新一轮会重新判断。</p><p>均注金额固定。倍投输后翻倍、赢后复位。递增递减模式每输一次升一档，连赢达到设定次数后按设定档数回退，最低第 1 档，最高第 30 档。输局、退档或修改退档规则后重新计数，与连赢停止独立。递增模式每次输赢都升一档，到第 30 档后保持该档。两种模式的 30 档金额分别保存。和局与未下注时保持原金额。切换金额模式、修改金额、手动洗牌或重设本金时回到初始金额。</p><p>所有策略金额模式均可设置连赢停止。只统计策略下注，和局跳过，输一次清零。达到连赢次数后，若本轮盈亏大于 0 则立即暂停。亏损或回本时继续下注，首次转为盈利即停，即使中途输了也无需重新连赢。重置连赢次数可继续原策略，金额仍按原模式计算。新一轮从零计数。</p><p>止盈和止损仅限制策略发牌。止盈止损按当前余额与本轮起始余额之差计算，包含本轮手动下注。洗牌或继续一键发完 8 副牌时，以当时的余额重新计算，限额不变。账户累计盈亏仍按初始本金计算。每局按完整注额结算，实际盈亏可能超过限额。达到任一限额后暂停，调整或清空对应限额即可解除。</p><p>大路红圈表示庄，蓝圈表示闲，绿色数字为和局次数。</p><p>一键发完会重新洗 8 副牌，从第 1 档开始，清空本轮走势及连续计数，保留账户和历史。达到停止条件或余额不足会提前停止。连续发牌约每 1.1 秒一局。余牌少于 6 张时本轮结束。点击“洗牌”或更改牌副数后，局数、走势、统计和策略计数归零，保留余额、累计盈亏及对局记录。设置本金可清空重来。</p>')
+$('rules').onclick=()=>modal('规则说明','<p>A 算 1 点，10 和花牌算 0 点，合计取个位。任一方前两张为 8 或 9 点时直接比较，否则按百家乐补牌规则发牌。</p><p>押闲赢净赚 1 倍，押庄赢净赚 0.95 倍，按分四舍五入。和局退回本金。手动选择持续有效，点“不下注”可取消。</p><p>跟随上局试算从第 2 局起押最近一次非和局结果。试算不影响余额、金额档位或连赢计数。试算输的次数减去赢的次数，差额可为负，和局不计。差额达到设定值后，从下一局开始用模拟账户跟随下注，洗牌后重新试算。</p><p>每轮只需满足一次开始条件，和局不计。触发后无论输赢，每局持续下注至本轮结束，连赢达标且本轮盈利、止盈止损或余额不足仍会暂停。庄连开后一直押闲，闲连开后一直押庄。交替达标后可选择跟随最近一次非和局结果，或押相反的一方。和局不改变方向。切换下注方向从下一局生效，无需重新达标。局差达标后每局押累计次数较少的一方，持平时沿用上一注。切换条件、修改触发局数或开始新一轮会重新判断。</p><p>均注金额固定。倍投输后翻倍、赢后复位。递增递减模式每输一次升一档，连赢达到设定次数后按设定档数回退，最低第 1 档，最高第 30 档。输局、退档或修改退档规则后重新计数，与连赢停止独立。递增模式每次输赢都升一档，到第 30 档后保持该档。两种模式的 30 档金额分别保存。和局与未下注时保持原金额。切换金额模式、修改金额、手动洗牌或重设本金时回到初始金额。</p><p>所有策略金额模式均可设置连赢停止。只统计策略下注，和局跳过，输一次清零。达到连赢次数后，若本轮盈亏大于 0 则立即暂停。亏损或回本时继续下注，首次转为盈利即停，即使中途输了也无需重新连赢。重置连赢次数可继续原策略，金额仍按原模式计算。新一轮从零计数。</p><p>止盈和止损仅限制策略发牌。止盈止损按当前余额与本轮起始余额之差计算，包含本轮手动下注。洗牌或继续一键发完 8 副牌时，以当时的余额重新计算，限额不变。账户累计盈亏仍按初始本金计算。每局按完整注额结算，实际盈亏可能超过限额。达到任一限额后暂停，调整或清空对应限额即可解除。</p><p>大路红圈表示庄，蓝圈表示闲，绿色数字为和局次数。</p><p>一键发完会重新洗 8 副牌，从第 1 档开始，清空本轮走势及连续计数，保留账户和历史。达到停止条件或余额不足会提前停止。连续发牌约每 1.1 秒一局。余牌少于 6 张时本轮结束。点击“洗牌”或更改牌副数后，局数、走势、统计和策略计数归零，保留余额、累计盈亏及对局记录。设置本金可清空重来。</p>')
 sync();render()
 </script></html>
