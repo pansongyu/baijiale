@@ -40,6 +40,12 @@ dialog{width:min(450px,94%);color:inherit;max-height:85vh}dialog::backdrop{backg
 .historyRows th{position:sticky;top:0;background:white}
 dialog:has(details){width:min(560px,96%)}
 @media(max-width:540px){dialog:has(details){padding:12px}.historyRows table{font-size:12px}.historyRows td,.historyRows th{padding:9px 3px}}
+.historyRoad{overflow-x:auto;margin:0 9px 8px;border:1px solid #dfe5e3;border-radius:6px}
+.historyRoad .grid{--cell:21px}
+.historyRoad .mark{border-width:2px;font-size:10px}
+.roadTitle{padding:9px;font-size:13px;justify-content:space-between}
+.roadTitle small,.historyRows .ordinal{font-size:11px}
+.ordinal{display:block;margin-top:2px;font-weight:600}
 </style>
 <header><nav>
 <svg style="width:36px;height:40px" viewBox="0 0 40 42"><rect x="3" y="6" width="24" height="31" rx="5" fill="#c8a364" transform="rotate(-14 15 21)"/><rect x="11" y="4" width="25" height="33" rx="5" fill="#10634f" stroke="white" stroke-width="2" transform="rotate(10 23 20)"/><text x="15" y="27" fill="white" font-size="21">♠</text></svg>
@@ -300,10 +306,10 @@ function card(c){
  const suit='♠♥♣♦'[Math.floor(c/13)],rank='A 2 3 4 5 6 7 8 9 10 J Q K'.split(' ')[c%13],corner='<i>'+rank+'<br>'+suit+'</i>'
  return '<div class="card" style="color:'+('♥♦'.includes(suit)?'#c83939':'#172121')+'">'+corner+suit+corner+'</div>'
 }
-function road(){
+function road(target=$('road'),rows=currentRounds()){
  let col=-1,x=0,y=0,last,turn=false,leading=0,max=0
  const cells=[],used=new Set()
- for(const {w} of currentRounds()){
+ for(const {w} of rows){
  if(w==='T'){if(last)last.t++;else leading++;continue}
  if(last?.w!==w){y=0;turn=false;do{x=++col}while(used.has(x+','+y))}
  else if(turn||y===5||used.has(x+','+(y+1))){turn=true;x++}
@@ -312,8 +318,8 @@ function road(){
  cells.push(last={x,y,w,t:leading});leading=0
  }
  if(leading)cells.push({x:0,y:0,w:'T',t:leading})
- $('road').innerHTML='<div class="grid" style="min-width:calc(var(--cell) * '+(max+1)+')">'+cells.map(a=>'<div class="mark '+a.w+'" style="left:calc('+a.x+' * var(--cell) + 2px);top:calc('+a.y+' * var(--cell) + 2px)"><span class="T">'+(a.t||'')+'</span></div>').join('')+'</div>'
- $('road').scrollLeft=$('road').scrollWidth
+ target.innerHTML='<div class="grid" style="min-width:calc(var(--cell) * '+(max+1)+')">'+cells.map(a=>'<div class="mark '+a.w+'" style="left:calc('+a.x+' * var(--cell) + 2px);top:calc('+a.y+' * var(--cell) + 2px)"><span class="T">'+(a.t||'')+'</span></div>').join('')+'</div>'
+ target.scrollLeft=target.scrollWidth
 }
 function preview(){
  const c=counts(),bet=next(c),m=s.mode
@@ -468,7 +474,7 @@ $('edit').onclick=()=>{
  modal('设置本金','<p>确认后将以新本金重新开始，清空所有局数、走势和盈亏，保留下注设置。</p><form><label>初始金额（元）<input type="number" id="init" required min="0.01" max="10000000000" step=".01" inputmode="decimal" value="'+s.initial/100+'"></label><button class="primary" style="width:100%">确认并重新开始</button></form>')
  $('init').form.onsubmit=e=>{e.preventDefault();s.initial=s.cash=cents($('init'));s.log=[];s.shoes=[];s.activeBet=null;resetStake();s.winCount=0;s.winQualified=false;s.resetAt=0;fresh();render();$('modal').close()}
 }
-function historyGroup(start,end,label){
+function historyGroup(start,end,label,numbered=true){
  const rows=s.log.slice(start,end)
  const profit=rows.reduce((sum,r)=>sum+r.delta,0)
  const group=document.createElement('details')
@@ -481,7 +487,22 @@ function historyGroup(start,end,label){
  group.querySelector('summary').append(info)
  group.ontoggle=()=>{
   if(!group.open||group.querySelector('table'))return
-  const entries=rows.map((r,i)=>'<tr><td>'+(i+1)+'</td><td class="'+r.w+'">'+names[r.w]+' '+points(r.p)+':'+points(r.b)+'</td><td>'+(r.trial?'试算'+names[r.trial]+'·'+trialResult(r):r.amt?names[r.bet]+fmt(r.amt):'—')+'</td><td>'+signed(r.delta)+'</td><td>'+fmt(r.cash)+'</td></tr>')
+  if(numbered){
+   group.insertAdjacentHTML('beforeend','<div class="row roadTitle"><b>本轮大路</b><small>红庄 · 蓝闲 · 绿和</small></div><div class="historyRoad" tabindex="0" aria-label="本轮大路走势"></div>')
+   road(group.querySelector('.historyRoad'),rows)
+  }
+  const tally={trial:{赢:0,输:0},account:{赢:0,输:0}}
+  const entries=rows.map((r,i)=>{
+   let stake='—'
+   if(r.trial||r.amt){
+    const counts=r.trial?tally.trial:tally.account
+    const result=r.trial?trialResult(r):r.delta>0?'赢':r.delta<0?'输':'和'
+    const ordinal=numbered&&result!=='和'?'（第'+(++counts[result])+'次）':''
+    const color=result==='赢'?'T':result==='输'?'B':'muted'
+    stake=(r.trial?'试算'+names[r.trial]:names[r.bet]+fmt(r.amt))+'<span class="ordinal '+color+'">'+result+ordinal+'</span>'
+   }
+   return '<tr><td>'+(i+1)+'</td><td class="'+r.w+'">'+names[r.w]+' '+points(r.p)+':'+points(r.b)+'</td><td>'+stake+'</td><td>'+signed(r.delta)+'</td><td>'+fmt(r.cash)+'</td></tr>'
+  })
   group.insertAdjacentHTML('beforeend','<div class="historyRows"><table><thead><tr><th>局</th><th>结果</th><th>下注</th><th>盈亏</th><th>余额</th></tr></thead><tbody>'+entries.reverse().join('')+'</tbody></table></div>')
   const table=group.querySelector('tbody')
   rows.forEach((row,i)=>{
@@ -503,7 +524,7 @@ $('historyBtn').onclick=()=>{
   if(end>start)historyGroup(start,end,'第 '+(i+1)+' 轮 · '+decks+' 副牌')
   end=start
  }
- if(end)historyGroup(0,end,'早期记录（未分轮）')
+ if(end)historyGroup(0,end,'早期记录（未分轮）',false)
  const latest=$('body').querySelector('details')
  if(latest)latest.open=true
  $('modal').scrollTop=0
