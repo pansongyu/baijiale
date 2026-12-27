@@ -134,6 +134,18 @@ s.runLimits ??= [0,0,0,s.gapSkip||0,0]
 delete s.gapSkip
 const trialMode=4
 s.retryTarget ??= 1
+s.altRetryTarget ??= 1
+function cycleMode(){return s.auto&&(s.mode===2||s.mode===trialMode)}
+function retryKey(){return s.mode===2?'altRetryTarget':'retryTarget'}
+function cycleSide(c){
+ if(!c.last)return 'N'
+ if(s.mode===2&&s.altOpposite)return c.last==='B'?'P':'B'
+ return c.last
+}
+function trialSide(c,bet){
+ if(!cycleMode()||bet!=='N'||skipForRun(c)||!c.last)return
+ if(s.mode===trialMode||retrying())return cycleSide(c)
+}
 if(s.limits.length===4){
  if(s.mode===trialMode)s.mode=0
  s.limits.push(3)
@@ -271,13 +283,10 @@ function next(c){
  if(!s.auto)return s.manual
  if(skipForRun(c)||retrying())return 'N'
  if(!s.activeBet&&(!s.limits[s.mode]||c.progress[s.mode]<s.limits[s.mode]))return 'N'
- if(s.mode===trialMode)return c.last||'N'
+ if(cycleMode())return cycleSide(c)
  if(s.mode===0)return 'P'
  if(s.mode===1)return 'B'
- if(s.mode===2){
-  if(!c.last)return 'N'
-  return s.altOpposite?(c.last==='B'?'P':'B'):c.last
- }
+
  if(c.B===c.P)return s.activeBet||'N'
  return c.B>c.P?'P':'B'
 }
@@ -306,13 +315,13 @@ function winReached(){
  return s.auto&&s.winTarget&&s.winQualified&&shoeProfit()>0
 }
 function retrying(){
- return s.auto&&s.mode===trialMode&&s.retryLosses!=null
+ return cycleMode()&&s.retryLosses!=null
 }
 function advanceCycle(row){
- if(!s.auto||s.mode!==trialMode)return
+ if(!cycleMode())return
  if(retrying()){
   if(row.trial&&trialResult(row)==='输')s.retryLosses++
-  if(s.retryLosses>=s.retryTarget){
+  if(s.retryLosses>=s[retryKey()]){
    row.transition='重新试算累计输 '+s.retryLosses+' 次，下一局恢复下注'
    s.retryLosses=null
   }
@@ -324,7 +333,7 @@ function advanceCycle(row){
  }
 }
 function error(bet,newRound=false){
- if(s.auto&&s.mode===trialMode&&(s.winTarget||retrying())&&!$('retryTarget').validity.valid)return '恢复下注的试输次数请填写正整数'
+ if(cycleMode()&&(s.winTarget||retrying())&&!$('retryTarget').validity.valid)return '恢复下注的试输次数请填写正整数'
  if(s.auto&&!$('gapSkip').validity.valid)return '连开次数请填写非负整数'
  if(s.auto&&!$('winTarget').validity.valid)return '连赢次数请填写非负整数'
  const reason=stopReason()
@@ -356,7 +365,7 @@ function markStop(reason){
 }
 function playRound(){
  const c=counts(),bet=next(c)
- const trial=s.auto&&s.mode===trialMode&&bet==='N'&&!skipForRun(c)&&c.last||undefined
+ const trial=trialSide(c,bet)
  const problem=error(bet);if(problem)return problem
  if(s.deck.length<6)return '本轮已结束，请洗牌'
  const r=draw(s.deck),amt=bet==='N'?0:amount(),delta=settle(r.w,bet,amt)
@@ -409,8 +418,8 @@ function preview(){
  if(m===trialMode){
   $('hint').textContent='试算输 '+c.trial.losses+' 次 − 赢 '+c.trial.wins+' 次 = '+c.trial.gap+' 次。'+(bet==='N'?'和局跳过，差额达到 '+(s.limits[m]||'—')+' 次后，下一局开始下注。':'已开始跟随上局下注。')
  }
- if(s.auto&&m===trialMode&&s.activeBet){
-  $('hint').textContent=retrying()?'重新试算中，累计输 '+s.retryLosses+' / '+s.retryTarget+' 次。赢局不抵消，和局跳过。':'已跟随上局下注，和局跳过。'
+ if(cycleMode()&&s.activeBet){
+  $('hint').textContent=retrying()?'重新试算中，累计输 '+s.retryLosses+' / '+s[retryKey()]+' 次。赢局不抵消，和局跳过。':(m===2&&s.altOpposite?'已反向下注':'已跟随上局下注')+'，和局跳过。'
  }
  if(s.runLimits[m]&&s.deck.length>=6){
   if(skipForRun(c))$('hint').textContent='首次下注前已触发连开限制，本轮只发牌。'
@@ -433,9 +442,9 @@ function preview(){
  $('wins').hidden=!s.auto
  $('runInfo').textContent=s.winTarget?'当前连赢 '+s.winCount+' / '+s.winTarget+' 次，达标且本轮盈利才停止。':'留空或填 0 不限制连赢次数。'
  if(s.winQualified)$('runInfo').textContent=shoeProfit()>0?'连赢已达标，本轮已盈利。':'连赢已达标，本轮盈亏转正即停，无需再次连赢。'
- $('winLabel').textContent=m===trialMode?'连赢转试算（次）':'连赢停止（次）'
- $('retryLabel').hidden=m!==trialMode
- if(m===trialMode&&s.winTarget){
+ $('winLabel').textContent=cycleMode()?'连赢转试算（次）':'连赢停止（次）'
+ $('retryLabel').hidden=!cycleMode()
+ if(cycleMode()&&s.winTarget){
   $('runInfo').textContent=retrying()?'试算不影响余额，达标后沿用当前下注档位。':s.winQualified?'连赢已达标，本轮盈利后重新试算。':'当前连赢 '+s.winCount+' / '+s.winTarget+' 次。达标且本轮盈利后重新试算，继续发牌。'
  }
  $('stops').hidden=!s.auto
@@ -446,7 +455,9 @@ function preview(){
  $('status').classList.toggle('hit',!!(stopReason()||winReached()))
  $('status').textContent=msg||(bet==='N'?(s.auto?'等待条件满足，下次下注 ¥ '+fmt(amount()):'下一局不下注，仅发牌'):'下一局押'+names[bet]+'　¥ '+fmt(amount()))
  if(!msg&&skipForRun(c))$('status').textContent='本轮已出现连开 '+s.runLimits[s.mode]+' 次，剩余局只发牌，不下注'
- if(!msg&&s.auto&&m===trialMode&&bet==='N'&&!skipForRun(c))$('status').textContent=c.last?'下一局试算押'+names[c.last]+'，不计盈亏':'等待首次开出庄或闲'
+ const simulated=trialSide(c,bet)
+ if(!msg&&simulated)$('status').textContent='下一局试算押'+names[simulated]+'，不计盈亏'
+ if(!msg&&s.auto&&m===trialMode&&!c.last)$('status').textContent='等待首次开出庄或闲'
  $('status').classList.toggle('B',!!msg)
  save()
 }
@@ -479,7 +490,7 @@ $('play').onclick=()=>{
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()})
 function sync(){
- stop();$('gapSkip').value=s.runLimits[s.mode]||'';$('mode').selectedIndex=s.mode;$('limit').value=s.limits[s.mode]||'';preview()
+ stop();$('retryTarget').value=s[retryKey()];$('gapSkip').value=s.runLimits[s.mode]||'';$('mode').selectedIndex=s.mode;$('limit').value=s.limits[s.mode]||'';preview()
 }
 $('manual').onclick=()=>{s.auto=false;sync()}
 $('strategy').onclick=()=>{s.auto=true;sync()}
@@ -505,12 +516,11 @@ for(const id of stepFields){
   preview()
  }
 }
-$('retryTarget').value=s.retryTarget
 $('retryTarget').oninput=({target})=>{
  stop()
  if(target.validity.valid){
-  s.retryTarget=target.valueAsNumber
-  if(retrying()&&s.retryLosses>=s.retryTarget)s.retryLosses=null
+  s[retryKey()]=target.valueAsNumber
+  if(retrying()&&s.retryLosses>=s[retryKey()])s.retryLosses=null
  }
  preview()
 }
@@ -609,7 +619,7 @@ $('batch').onclick=()=>{
  '<small>本轮盈亏（元）</small><div class="money '+(s.cash<before?'B':'T')+'">'+signed(s.cash-before)+'</div>'+
  '<p>共 '+rounds.length+' 局　庄 '+c.B+' · 闲 '+c.P+' · 和 '+c.T+'</p>'+
  (skipForRun(c)?'<p>本轮已出现连开 '+s.runLimits[s.mode]+' 次，后续停止下注。</p>':'')+
- (s.auto&&s.mode===trialMode?'<p>'+(trialSummary(rounds)||'本轮未试算')+'<br>恢复下注 '+rounds.filter(r=>r.transition&&r.trial).length+' 次</p>':'')+
+ (cycleMode()?'<p>'+(trialSummary(rounds)||'本轮未试算')+'<br>恢复下注 '+rounds.filter(r=>r.transition&&r.trial).length+' 次</p>':'')+
  '<p>下注 '+bets.length+' 次　赢 '+wins+' · 输 '+losses+' · 和 '+(bets.length-wins-losses)+'</p>'+
  '<p>本轮开始 ¥ '+fmt(before)+'<br>当前余额 ¥ '+fmt(s.cash)+'</p><button class="primary" id="done" style="width:100%">查看对局记录</button><button id="nextBatch" class="primary">继续一键发完 8 副牌</button>')
  $('nextBatch').disabled=$('batch').disabled
@@ -684,6 +694,6 @@ $('historyBtn').onclick=()=>{
  if(latest)latest.open=true
  $('modal').scrollTop=0
 }
-$('rules').onclick=()=>modal('规则说明','<p>A 算 1 点，10 和花牌算 0 点，合计取个位。任一方前两张为 8 或 9 点时直接比较，否则按百家乐补牌规则发牌。</p><p>押闲赢净赚 1 倍，押庄赢净赚 0.95 倍，按分四舍五入。和局退回本金。手动选择持续有效，点“不下注”可取消。</p><p>跟随上局试算从第 2 局起押最近一次非和局结果。试算不影响余额、金额档位或连赢计数。试算输的次数减去赢的次数，差额可为负，和局不计。差额达到设定值后，从下一局开始用模拟账户跟随下注，洗牌后重新试算。设置连赢次数后，连赢达标且本轮盈利时转回试算，继续发牌。每次重新试算从零累计输局，赢局不抵消，和局跳过。达标后下一局沿用当前档位恢复下注，循环至本轮结束。止盈、止损及余额不足仍会暂停。</p><p>每轮只需满足一次开始条件，和局不计。触发后无论输赢，每局持续下注至本轮结束，连赢达标且本轮盈利、止盈止损或余额不足仍会暂停。庄连开后一直押闲，闲连开后一直押庄。交替达标后可选择跟随最近一次非和局结果，或押相反的一方。和局不改变方向。切换下注方向从下一局生效，无需重新达标。局差达标后每局押累计次数较少的一方，持平时沿用上一注。每种策略可单独设置连开限制，留空或填 0 不限制。只在首次账户下注前检查，试算阶段也检查。如果此时庄或闲曾连开达到设定次数，本轮就不下注。首次下注后不再检查连开，洗牌后重新统计。切换条件、修改触发局数或开始新一轮会重新判断。</p><p>均注金额固定。倍投输后翻倍、赢后复位。递增递减模式每输一次升一档，连赢达到设定次数后按设定档数回退，最低第 1 档，最高第 30 档。输局、退档或修改退档规则后重新计数，与连赢停止独立。递增模式每次输赢都升一档，到第 30 档后保持该档。自定义模式可按顺序设置多个区间，每段填写结束档位并选择递增或递增递减。按下注时所在段的规则升降档，可跨段退档。到最后一档后不再升档。各模式的档位金额独立保存。和局与未下注时保持原金额。切换金额模式、修改金额、手动洗牌或重设本金时回到初始金额。</p><p>跟随上局试算以外的策略可设置连赢停止。只统计策略下注，和局跳过，输一次清零。达到连赢次数后，若本轮盈亏大于 0 则立即暂停。亏损或回本时继续下注，首次转为盈利即停，即使中途输了也无需重新连赢。重置连赢次数可继续原策略，金额仍按原模式计算。新一轮从零计数。</p><p>止盈和止损仅限制策略发牌。止盈止损按当前余额与本轮起始余额之差计算，包含本轮手动下注。洗牌或继续一键发完 8 副牌时，以当时的余额重新计算，限额不变。账户累计盈亏仍按初始本金计算。每局按完整注额结算，实际盈亏可能超过限额。达到任一限额后暂停，调整或清空对应限额即可解除。</p><p>大路红圈表示庄，蓝圈表示闲，绿色数字为和局次数。</p><p>一键发完会重新洗 8 副牌，从第 1 档开始，清空本轮走势及连续计数，保留账户和历史。达到停止条件或余额不足会提前停止。连续发牌约每 1.1 秒一局。余牌少于 6 张时本轮结束。点击“洗牌”或更改牌副数后，局数、走势、统计和策略计数归零，保留余额、累计盈亏及对局记录。设置本金可清空重来。</p>')
+$('rules').onclick=()=>modal('规则说明','<p>A 算 1 点，10 和花牌算 0 点，合计取个位。任一方前两张为 8 或 9 点时直接比较，否则按百家乐补牌规则发牌。</p><p>押闲赢净赚 1 倍，押庄赢净赚 0.95 倍，按分四舍五入。和局退回本金。手动选择持续有效，点“不下注”可取消。</p><p>跟随上局试算从第 2 局起押最近一次非和局结果。试算不影响余额、金额档位或连赢计数。试算输的次数减去赢的次数，差额可为负，和局不计。差额达到设定值后，从下一局开始用模拟账户跟随下注，洗牌后重新试算。</p><p>庄闲连续交替和跟随上局试算均支持循环。交替模式试算与下注使用相同的正向或反向规则，恢复时无需再次满足交替条件。设置连赢次数后，连赢达标且本轮盈利时转回试算，继续发牌。每次重新试算从零累计输局，赢局不抵消，和局跳过。达标后下一局沿用当前档位恢复下注，循环至本轮结束。止盈、止损及余额不足仍会暂停。</p><p>每轮只需满足一次开始条件，和局不计。触发后无论输赢，每局持续下注至本轮结束，连赢达标且本轮盈利、止盈止损或余额不足仍会暂停。庄连开后一直押闲，闲连开后一直押庄。交替达标后可选择跟随最近一次非和局结果，或押相反的一方。和局不改变方向。切换下注方向从下一局生效，无需重新达标。局差达标后每局押累计次数较少的一方，持平时沿用上一注。每种策略可单独设置连开限制，留空或填 0 不限制。只在首次账户下注前检查，试算阶段也检查。如果此时庄或闲曾连开达到设定次数，本轮就不下注。首次下注后不再检查连开，洗牌后重新统计。切换条件、修改触发局数或开始新一轮会重新判断。</p><p>均注金额固定。倍投输后翻倍、赢后复位。递增递减模式每输一次升一档，连赢达到设定次数后按设定档数回退，最低第 1 档，最高第 30 档。输局、退档或修改退档规则后重新计数，与连赢停止独立。递增模式每次输赢都升一档，到第 30 档后保持该档。自定义模式可按顺序设置多个区间，每段填写结束档位并选择递增或递增递减。按下注时所在段的规则升降档，可跨段退档。到最后一档后不再升档。各模式的档位金额独立保存。和局与未下注时保持原金额。切换金额模式、修改金额、手动洗牌或重设本金时回到初始金额。</p><p>其他三种策略可设置连赢停止。只统计策略下注，和局跳过，输一次清零。达到连赢次数后，若本轮盈亏大于 0 则立即暂停。亏损或回本时继续下注，首次转为盈利即停，即使中途输了也无需重新连赢。重置连赢次数可继续原策略，金额仍按原模式计算。新一轮从零计数。</p><p>止盈和止损仅限制策略发牌。止盈止损按当前余额与本轮起始余额之差计算，包含本轮手动下注。洗牌或继续一键发完 8 副牌时，以当时的余额重新计算，限额不变。账户累计盈亏仍按初始本金计算。每局按完整注额结算，实际盈亏可能超过限额。达到任一限额后暂停，调整或清空对应限额即可解除。</p><p>大路红圈表示庄，蓝圈表示闲，绿色数字为和局次数。</p><p>一键发完会重新洗 8 副牌，从第 1 档开始，清空本轮走势及连续计数，保留账户和历史。达到停止条件或余额不足会提前停止。连续发牌约每 1.1 秒一局。余牌少于 6 张时本轮结束。点击“洗牌”或更改牌副数后，局数、走势、统计和策略计数归零，保留余额、累计盈亏及对局记录。设置本金可清空重来。</p>')
 sync();render()
 </script></html>
